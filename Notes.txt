@@ -1,0 +1,469 @@
+OpenAiChatModel implements ChatModel
+
+Builder is an interface
+
+DefaultChatClientBuilder implements Builder
+
+ChatClient is also an interface
+
+DefaultChatClient implements ChatClient
+
+OpenAiChatModel implements ChatModel (Its bean is created during the startup)
+The framework will interact with the ChatModel that is provided by Gemini
+
+
+LLM MODELS ARE NON-DETERMINISTIC IN NATURE
+
+
+Gemini AI use GoogleGenAiChatModel in which internalCall method provides best practices followed by the Spring AI team
+
+ChatModel : Lower level abstraction
+ChatClient : Higher level , more developer friendly abstraction built on top of ChatModel
+
+
+false spring.ai.chat.client.enabled to prevent the automatic bean creation of ChatClient.Builder
+
+By default, the method name will be considered same as the bean name
+
+
+**Message Roles in LLMs
+
+When interacting with LLMs, we send prompts made up of messages. Each message has a role that helps the LLM understand the context and how to respond
+
+Generally there are 4 roles :
+    1. System
+    2. User
+    3. Assistant(Model)
+    4. Function
+
+If the system role is not supported like in Gemini, Spring AI combines the System message into the User message behind the scenes
+
+The AbstractMessage class is an abstract implementation of the Message interface. It provides base implementation for message content, media attachments, metadata and message types
+
+Implementations of AbstractMessage :
+    1. AssistantMessage
+    2. SystemMessage
+    3. ToolResponseMessage(Both Function and Tool)
+    4. UserMessage
+
+
+**Defaults
+It refer to preconfigured values or behaviors that are applied automatically to each request made through the ChatClient unless overridden
+
+defaultSystem(...) - Defines a default system message which sets the behavior or role of the AI assistant
+
+
+**Use Prompt Templates in Spring AI
+It resides in src/main/resources/promptTemplates/userPromptTemplate.st
+File extension : .st (stringTemplate)
+
+@Value("classpath:/promptTemplates/userPromptTemplate.st")
+Resource userPromptTemplate;
+
+**Prompt Stuffing/In-context learning/Retrieval-augmented prompting (when done programmatically)
+Giving the LLM an open book before answering a question
+Provide contextual data or reference text along with the user's question
+Used when you have only limited amount of data to be provided
+
+
+**Advisors
+They are like interceptors or middleware for prompt flow
+User -> ChatClient -> [Advisors] -> LLM -> Response -> [Advisors] -> User
+
+Advisors are executed in a chain
+They should be stateless and request to scope only
+Spring AI provides built-in advisors
+
+Higher the order number, the more preference the advisor is going to get
+If multiple advisors have same order number, then there is no guarantee of order of execution of advisors
+eg - 1. SimpleLoggerAdvisor
+     2. SafeGuardAdvisor
+
+Client level advisor (Request level) does not get overridden by default level advisor
+
+**Chat Options
+It is a configuration in Spring AI that allows you to customize how a language model behaves during chat/completion calls.
+
+Key Chat Options :
+    1. model
+    2. frequencyPenalty
+    3. presencePenalty
+    4. temperature(creativity)
+    5. topP
+    6. stopSequences
+    7. maxTokens
+    8. topK
+
+Use ChatOptions.builder()
+
+ChatOptions is a generic interface in Spring AI. It defines a common set of configurable parameters that apply across different LLM providers.
+
+OpenAiChatOptions is a concrete implementation of ChatOptions. It provides OpenAI-specific capabilities on top of the generic ones.
+
+**ChatClientResponse is more useful in advance scenarios like RAG
+
+**By using entity we can have the response in the form of Java POJO. Ask LLM to send response in JSON by adhering to a POJO structure
+
+**The main advantage of using Flux is, it is not going to block the thread until the entire response is received
+When a response is received the same will be processed and the thread will be free until the next response is being received from the LLM model.
+
+
+**Structured Output Converter in Spring AI
+Converts the raw LLM output into a structured response of type.
+Ways :
+        1. Use records and then in entity pass it
+        2. Use FormatProvider getFormat() method to describe the desired output format
+
+
+
+***************************************************************************************************************************************************************************************************
+
+
+**Types of GenAI Models :
+                            1. LLMs (Text Generation)
+                            2. Diffusion (Video/Image/Audio Generation)
+
+LLMs are trained using unsupervised learning .
+ML and DL require supervised training.
+
+ChatGPT is a LLM Wrapper
+
+The basic unit of LM is token
+The process of breaking the original text into tokens is called tokenization
+Tokens are pieces that models use to build words
+
+If a word is unknown to LLM, the tokenizer splits it into the smallest number of known sub-word tokens.
+The vocabulary is completely decided by the LLM model itself during training
+AI engineers only tell LLM model about the vocabulary size
+
+LLM don't use language because it is too complex and unpredictable.
+Also, if it will use characters then it makes the training slower and understanding harder like reading one letter at a time instead of chunks.
+
+By using Embeddings we should be able to teach the meaning of a word to the AI systems
+
+An embedding is :
+    1. A list of numbers (aka a vector)
+    2. Each number tells us how much a word relates to a concept
+
+A vector is just a list of numbers that represents something in Math Terms.
+A vector is like a sequence of numbers
+        V = [v1,v2,v3,v4]
+Each v is a number representing how much the word matches a concept
+Since embedding vectors are very long, they exist in a high-dimensional space where similar tokens tend to cluster together
+
+When training begins, the vector of a word is a random list of numbers, or sometimes it consists of all zeroes like :
+    "king" ---> [0.04,-0.92,0.15]
+These initial vectors have no meaning. During training the sentences will be feed to it and model tries to predict next word, fill in missing words and match the right outputs for inputs.
+If it's wrong, the model calculates loss, and then it updates the vector and its surrounding words vector.
+After millions of training examples, vector become meaningful
+
+We can compare how similar two words are by using their embedding vectors.
+Vectors are close if meanings are close.
+To measure "Closeness" we use dot product and according to result the similarity is decided like :
+    1. Positive = Meaning are related
+    2. Negative = Opposite meanings
+    3. Zero = Unrelated
+
+Since a full vector has thousands of dimensions so we have to squash the vector into a smaller one that keeps only these values.
+The squashing is called as Projection{Flattening a huge space (e.g. 12,288D) into a smaller one (e.g. 100D) that focuses on specific topics}
+
+Note : Tokens are converted into high-dimensional embedding vectors which are further passed through multiple layers of neural network. Model performs dynamic, contextual projections
+
+Attention + Projection is called Smart Compression
+
+Each token ID now gets converted into a vector of fixed size, like mathematical meaning of token.
+These vectors are called static embeddings because :
+    1. They are pre-trained
+    2. They are fixed
+    3. They do not depend on surrounding words
+These embeddings are stored in a lookup table. Each token ID indexes its corresponding vector.
+Since static embeddings are fixed, later layers like attention are needed to understand context in the transformer model architecture.
+
+To overcome the drawbacks of static embedding, Positional embeddings are introduced as transformers don't naturally understand work order
+Transformers are order-agnostic : they look at all token at once(self attention) and don't know the sequence until we tell them
+
+So Final Input to Transformer :
+Add token embedding + positional embedding element-wise
+So now, each token is aware of both:
+    1. Its meaning(from static embedding)
+    2. Its position(from positional embedding)
+
+    FinalVector[i]=TokenEmbedding[i]+PositionalEmbedding[i] is provided as input to LLM transformer architecture
+
+
+***************************************************************************************************************************************************************************************************
+
+LLMs are stateless but Spring AI adds memory
+It provides ChatMemory abstraction to store and manage conversation history
+Messages are saved using a ChatMemoryRepository which stores the past conversation in a storage system
+
+ChatMemory defines what to store (e.g.,last N messages)
+    Sample implementation class MessageWindowChatMemory
+
+ChatMemoryRepository defines contract for storing and retrieving chat messages.
+    Using InMemoryChatMemoryRepository
+    Using JdbcChatMemoryRepository
+
+ChatMemory when store chat messages inside a storage system it is going to assign the DEFAULT_CONVERSATION_ID to a default value with the value default
+Implementation class : MessageWindowChatMemory
+Messages of type SystemMessage are treated specially: if a new SystemMessage is added, all previous SystemMessage instances are removed from the memory.
+Also, if the total number of messages exceeds the limit, the SystemMessage messages are preserved while evicting other types of messages.
+
+We use Advisors to add memory to LLM conversations.
+
+Built-in Advisors :
+    1. MessageChatMemoryAdvisor : Structured Message Format
+    2. PromptChatMemoryAdvisor : Plain Text Format
+    3. VectorStoreChatMemoryAdvisor : Semantic Match Format
+
+The context window is like the memory span of a LLM. It tells the model how much text(tokens) it can see at one time while generating responses.
+
+***************************************************************************************************************************************************************************************************
+
+**RAG
+Retrieval Augmentation Generation gives LLMs Superpowers with external knowledge
+
+    Retriever: Searches company docs, PDFs, or a vector database
+    Augmenter: Picks the most relevant chunks of text
+    Generator: Writes an answer using retrieved knowledge
+
+Prompt Stuffing is not efficient as when document size increases, the prompt size becomes too large which will lead to more token consumption
+It gives the whole context, rather than context that is relevant to required context
+
+In RAG only the most relevant chunks(retrieved using similarity search) are added to the prompt which improves and reduces token waste.
+
+Document Loader loads document into vector db by splitting the documents into document chunks which is further converted into calculated embeddings.
+
+A vector store is a special type of database designed to store and search data in the form of vectors.
+These vectors represent semantic meaning of text, images, or audio,often generated using AI models.
+
+Traditional keyword search is limited whereas vector search understands context and meaning, enabling semantic search.
+
+Popular Vector Store Tools: Azure AI Search, Cassandra, Elasticsearch, Neo4j etc.
+
+--How Vector Stores Enable RAG
+    1. Indexing the knowledge:
+        a. Convert documents into vector embeddings
+        b. Store them in a vector store
+    2. Semantic Retrieval:
+        a. When a user asks a question
+        b. Convert it into a query vector
+        c. Use the vector store to retrieve most similar document chunks
+    3. Augment the Prompt:
+        a. Inject the retrieved chunks into the LLM prompt
+        b. The model uses this relevant context to generate accurate answers
+
+The VectorStore interface defines the operations for managing and querying documents in a vector database.
+It extends DocumentWriter to support document writing operations.
+Vector databases are specialized for AI applications, performing similarity searches based on vector representations of data rather than exact matches.
+This interface allows for adding, deleting, and searching documents based on their similarity to a given query.
+
+A document is a container for the content and metadata of a document. It also contains the document's unique ID.
+A Document can hold either text content or media content, but not both.
+It is intended to be used to take data from external sources as part of spring-ai's ETL pipeline.
+
+SearchRequest is a class that is used to represent the input configuration for performing a similarity search in a vector database.
+
+RetrievalAugmentationAdvisor is a reusable advisor component that implements a full RAG flow for the Spring AI chat client.
+It encapsulates a modular RAG pipeline.
+DocumentRetriever is an interface that retrieves relevant documents from an underlying data source based on the given query.
+    Params : query - Query used to retrieve documents
+    Returns : The list of relevant documents
+This interface is implemented by final class VectorStoreDocumentRetriever
+
+Enhanced RAG system with live web search integration via Tavily api, mapping results into Spring AI documents to provide accurate, up-to-date knowledge in AI responses.
+In retriever phase, web search is implemented for relevant latest information.
+
+Naive RAG : A simple RAG approach where retrieved documents are directly passed to the LLM without optimization, which may lead to irrelevant or redundant context.
+
+Advanced RAG (Pre-Retrieval & Post-Retrieval) : An enhanced RAG pipeline that applies techniques like query rewriting, filtering, reranking, and summarization before and after retrieval to deliver more accurate, relevant, and concise results.
+
+# Pre-Retrieval : This step transforms the input query into a more effective form of retrieval.
+                  It handles poorly structured queries, resolves ambiguous terms, and simplifies complex vocabulary.
+                  It can also adapt queries across unsupported languages for better search results.
+
+RetrievalAugmentationAdvisor has a method called queryTransformers(), to this method we can pass the implementation of QueryTransformer interface which is a component for transforming the input query to make it more effective for retrieval tasks, addressing challenges such as poorly formed queries, ambiguous terms, complex vocabulary, or unsupported languages.
+QueryTransformer interface has 3 implementation class :
+                                                           1. CompressionQueryTransformer
+                                                           2. RewriteQueryTransformer
+                                                           3. TranslationQueryTransformer
+
+# Post-Retrieval : This step refines the retrieved documents before augmentation
+                   It tackles issues like "lost in middle", context length limits, and redundant data.
+                   Examples include ranking relevance, compressing content, or making sensitive information(e.g., emails, phone numbers).
+
+RetrievalAugmentationAdvisor has a method called documentPostProcessors() in which variable interface DocumentPostProcessor is passed
+DocumentPostProcessor is a component for post-processing retrieved documents based on a query, addressing challenges such as "lost-in-the-middle", context length restrictions from the model, and the need to reduce noise and redundancy in the retrieved information.
+For example, it could rank documents based on their relevance to the query, remove irrelevant or redundant documents, or compress the content of each document to reduce noise and redundancy.
+
+No implementation class is present for DocumentPostProcessor
+
+***************************************************************************************************************************************************************************************************
+
+**Tools calling
+It may seems like Spring AI exposes tools as an endpoint for Claude AI to call, but that's not what happens.
+Instead, a behind-the-scenes conversation occurs between your app and the model whenever a tool is involved.
+
+Spring AI ----> Use message + Tools Details ----> LLM
+
+Spring AI <---- Assistant message to invoke a given Tool <---- LLM
+Spring AI <---- Finish Reason -> TOOL_CALLS <---- LLM
+
+Spring AI ----> TOOL message with Question and tool logic response ----> LLM
+
+Spring AI <---- Assistant message with final answer <---- LLM
+Spring AI <---- Finish Reason -> STOP <---- LLM
+
+ToolCallingManager interface implementation is responsible to invoke the tools based upon the instructions received
+The implementation class is DefaultToolCallingManager, GoogleGenAiToolCallingManager, VertexToolCallingManager.
+These classes deal with the tools calling and internal conversation between the LLM and Spring AI application
+
+ToolCallResultConverter is a Functional Interface which is used to convert tool call results to a String that can be sent back to the AI model.
+
+By default, Tool result is sent back to the LLM so it can reason and continue chatting
+But if you want to return tool's result directly as the final response to user then use returnDirect flag of @Tools
+
+@Tool(returnDirect=true) //By default it is set to false which send the results to the LLM
+
+In ChatClientResponse there is information regarding toolCallbacks which consists of toolDefinition(name,description,inputSchema(JSON), etc.)
+
+If tool throws an error, Spring wraps it in a ToolExecutionException
+By default, Message is sent back to the LLM, instead we can throw the exception to client app,
+
+@Bean
+ToolExecutionExceptionProcessor processor(){
+    return new DefaultToolExecutionExceptionProcessor(true);
+}
+
+If Spring AI Boot Starters are used then DefaultToolExecutionExceptionProcessor is the default handler for tool execution errors.
+By default, it sends error messages back to the model.
+You can set the alwaysThrow flag in its constructor to true to throw exceptions instead of returning error messages.
+
+ToolExecutionExceptionProcessor is a functional interface to process a ToolExecutionException by either converting the error message to a String that can be sent back to the AI model or throwing an exception to be handled by the caller.
+DefaultToolExecutionExceptionProcessor is the implementation class which implements interface ToolExecutionExceptionProcessor
+
+ToolCallback is an interface that represents a tool whose execution can be triggered by an AI model
+ToolCallback and ToolCallbackProvider are interfaces but different
+
+
+***************************************************************************************************************************************************************************************************
+
+**Model Context Protocol
+It is an open protocol that standardizes how applications provide context to LLMs.
+It follows a client-server architecture.
+MCP clients send requests to MCP servers, which responds with access to tools, resources, and prompts.
+
+HTTP is a general web protocol for client-server communication. It's stateless and doesn't understand AI concepts.
+MCP is AI-specific and built on top of protocols like HTTP.
+
+MCP uses a host-client-server architecture to streamline how AI models interact with tools and contextual data.
+
+    MCP Host : The central coordinator typically a chatbot, IDE, or AI application that manages permissions, tool access, and session context.
+                It decides when to invoke a tool, either based on user input or automatically.
+
+    MCP Client : Launched by the host, it handles all communication between the host and a specific MCP server.
+                 It's responsible for sending tool requests and receiving responses.
+
+    MCP Server : Connects to a local or remote system and exposes specific capabilities like "search file" or "create task".
+                 Developers can either use public MCP servers or build their own.
+
+    Example : Spring AI app is the host.
+
+              The Spring AI app also initializes the MCP client and handle tool invocation requests and send them to the GitHub MCP server.
+              It handles communication between Spring AI app and GitHub server
+
+              GitHub, acts as a server. It exposes GitHub capabilities("create issue","search repos") as callable tools via MCP
+
+If the MCP server is deployed inside the same system where the Spring AI application or the host application is deployed under such scenarios, the STDIO transport type will be used to establish the communication between the client and the server.
+STDIO : Standard input and output
+
+But if the MCP server is deployed completely in a different remote location or in a different system under such scenarios, the communication between the MCP Client and the MCP Sever is going to happen by using Streamable HTTP transport type.
+Streamable HTTP uses HTTP POST to send data and optionally uses Server-Sent Events(SSE) to stream responses from server to client.
+It also supports Session Management with Mcp-Session-Id, multiple concurrent clients and provides better compatibility
+
+SSE was once a standalone transport type for streaming data from server to client only. But it's now old-school and deprecated.
+It is now part of Streamable HTTP.
+
+%%%% Note : We can use the tool context only in the scenarios where the tools logic is present in the spring ai
+
+
+***************************************************************************************************************************************************************************************************
+
+**Testing with the Generative AI
+Generative AI components like LLMs don't return same output for the same prompt every time.
+Traditional testing  approach like assertEquals(expected,actual) doesn't work.
+This makes automated unit testing unreliable for LLM-generated outputs.
+
+Solution is Spring AI Evaluators
+
+Evaluator is a component that checks if the LLM response is appropriate for the given prompt.
+Instead of looking for exact matches, it checks for satisfactory or acceptable responses.
+
+How it works :
+                1. Takes two inputs :
+                    a. The prompt submitted to the LLM
+                    b. The response returned by the LLM
+                2. Uses another LLM to decide if the response passes.
+
+@FunctionalInterface
+public interface Evaluator {
+    EvaluationResponse evaluate(EvaluationRequest evaluationRequest);
+}
+A contract for evaluating LLM responses.
+Takes an EvaluationRequest (contains prompt, response, and context).
+Returns an EvaluationResponse indicating whether the output is valid/acceptable.
+
+Implementations of Evaluator :
+                                1. RelevancyEvaluator
+                                2. FactCheckingEvaluator
+
+public class RelevancyEvaluator implements Evaluator
+It checks how relevant the response is to the original query.
+Ensures LLM doesn't drift away or add unrelated info.
+Ideal for Chatbots, search-based assistants, summarization use cases.
+
+public class FactCheckingEvaluator implements Evaluator
+It checks factual accuracy of the LLM response based on a provided document or context.
+Tackles the LLM issue of hallucination.
+Ideal for legal, medical, or financial domains where truth matters.
+
+Evaluator Usage :
+    EvaluationRequest evaluationRequest = new EvaluationRequest(
+        question, List.of(), //No context (non-RAG)
+        aiResponse
+    );
+    EvaluationResponse evaluationResponse = relevancyEvaluator.evaluate(evaluationRequest);]
+    assertThat(aiResponse).isNotBlank();
+    assertThat(evaluationResponse.isPass()).isTrue();
+
+Generally use FactCheckingEvaluator to evaluate the AI response.
+
+Use Evaluators in controllers
+
+Spring provides @Retryable to retry attempt if it fails !
+If all the retry attempts gets failed or exhausted then @Recover executes
+
+***************************************************************************************************************************************************************************************************
+
+
+**Observability in Spring AI
+
+There are three pillars of Observability :
+    1. Logs
+    2. Metrics
+    3. Tracing
+
+
+***************************************************************************************************************************************************************************************************
+
+**Transcription, Image and Speech Generation in Spring AI
+
+#Transcription is a process by which text is produced from spoken audio.
+Use AiAudioTranscriptionModel
+Feed it an audio file
+Get back text like magic
+
+#Various styles of Voices/Speeches can be generated from text
+Use SpeechModel
+Give it a message
+Get a talking byte array
